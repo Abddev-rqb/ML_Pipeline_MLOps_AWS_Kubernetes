@@ -10,6 +10,9 @@ The focus is not just functionality—but **system reliability, scaling behavior
 
 ---
 
+## Architecture
+![ML Pipeline](docs/diagrams/mlops_pipeline.png)
+
 ## What This Architecture Gets Right
 
 ### 1. Decoupled Real-Time ML System
