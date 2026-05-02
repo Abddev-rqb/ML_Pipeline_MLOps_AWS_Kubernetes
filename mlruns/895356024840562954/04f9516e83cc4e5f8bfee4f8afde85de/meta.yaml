@@ -1,0 +1,14 @@
+artifact_uri: file:///opt/airflow/project/mlruns/895356024840562954/04f9516e83cc4e5f8bfee4f8afde85de/artifacts
+end_time: 1777653334670
+entry_point_name: ''
+experiment_id: '895356024840562954'
+lifecycle_stage: active
+run_id: 04f9516e83cc4e5f8bfee4f8afde85de
+run_name: day2-random-forest-baseline
+source_name: ''
+source_type: 4
+source_version: ''
+start_time: 1777653323692
+status: 3
+tags: []
+user_id: airflow

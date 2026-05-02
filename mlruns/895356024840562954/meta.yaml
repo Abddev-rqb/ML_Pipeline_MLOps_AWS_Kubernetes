@@ -1,0 +1,8 @@
+artifact_location: file:///opt/airflow/project/mlruns/895356024840562954
+creation_time: 1777653323597
+experiment_id: '895356024840562954'
+last_update_time: 1777653323597
+lifecycle_stage: active
+name: mlops-realtime-training
+trace_location: null
+workspace: default

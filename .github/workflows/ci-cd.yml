@@ -1,0 +1,163 @@
+name: MLOps CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  AWS_REGION: us-east-1
+  ECR_REPOSITORY: mlops-inference-api
+  EKS_CLUSTER_NAME: mlops-realtime-eks
+
+jobs:
+  test-build-validate:
+    name: Test, Build, and Validate
+    runs-on: ubuntu-latest
+
+    steps:
+      # WHAT: Pulls repository code into GitHub runner.
+      # WHY: CI needs project files to test and build.
+      # WHERE: GitHub Actions runner.
+      # HOW: Uses official checkout action.
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # WHAT: Installs Python.
+      # WHY: Tests need the same Python runtime as local dev.
+      # WHERE: GitHub Actions runner.
+      # HOW: Uses setup-python action.
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # WHAT: Installs project dependencies.
+      # WHY: Pytest and FastAPI imports need dependencies.
+      # WHERE: GitHub Actions runner.
+      # HOW: Uses requirements.txt.
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+
+      # WHAT: Runs unit tests.
+      # WHY: Prevents broken API/training code from deploying.
+      # WHERE: GitHub Actions runner.
+      # HOW: Uses pytest.
+      - name: Run tests
+        run: pytest -q
+
+      # WHAT: Builds Docker image.
+      # WHY: Confirms Dockerfile is valid.
+      # WHERE: GitHub Actions runner.
+      # HOW: Docker builds local image.
+      - name: Build Docker image
+        run: docker build -t $ECR_REPOSITORY:ci .
+
+      # WHAT: Installs Terraform.
+      # WHY: CI validates infrastructure code.
+      # WHERE: GitHub Actions runner.
+      # HOW: Uses official Terraform setup action.
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+
+      # WHAT: Formats Terraform.
+      # WHY: Keeps IaC clean and consistent.
+      # WHERE: terraform/ folder.
+      # HOW: terraform fmt check.
+      - name: Terraform fmt
+        working-directory: terraform
+        run: terraform fmt -check -recursive
+
+      # WHAT: Initializes Terraform without backend.
+      # WHY: Allows validation without touching remote state.
+      # WHERE: terraform/ folder.
+      # HOW: terraform init -backend=false.
+      - name: Terraform init
+        working-directory: terraform
+        run: terraform init -backend=false
+
+      # WHAT: Validates Terraform syntax.
+      # WHY: Prevents broken infra changes.
+      # WHERE: terraform/ folder.
+      # HOW: terraform validate.
+      - name: Terraform validate
+        working-directory: terraform
+        run: terraform validate
+
+  deploy:
+    name: Deploy to EKS
+    runs-on: ubuntu-latest
+    needs: test-build-validate
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # WHAT: Configures AWS credentials.
+      # WHY: Needed for ECR push and EKS deploy.
+      # WHERE: GitHub Actions runner.
+      # HOW: Reads secrets from GitHub repository settings.
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # WHAT: Logs Docker into ECR.
+      # WHY: Required before pushing image.
+      # WHERE: GitHub Actions runner.
+      # HOW: Uses official ECR login action.
+      - name: Login to ECR
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # WHAT: Builds and pushes Docker image.
+      # WHY: Creates deployable API image.
+      # WHERE: GitHub Actions runner and AWS ECR.
+      # HOW: Tags image with commit SHA.
+      - name: Build and push image
+        run: |
+          AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          IMAGE_URI=$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/$ECR_REPOSITORY:${{ github.sha }}
+
+          docker build -t $IMAGE_URI .
+          docker push $IMAGE_URI
+
+          echo "IMAGE_URI=$IMAGE_URI" >> $GITHUB_ENV
+
+      # WHAT: Connects kubectl to EKS.
+      # WHY: Deployment needs Kubernetes access.
+      # WHERE: GitHub Actions runner.
+      # HOW: Updates kubeconfig for EKS cluster.
+      - name: Update kubeconfig
+        run: |
+          aws eks update-kubeconfig \
+            --region $AWS_REGION \
+            --name $EKS_CLUSTER_NAME
+
+      # WHAT: Updates deployment image.
+      # WHY: Rolls out the new Docker image.
+      # WHERE: EKS cluster.
+      # HOW: kubectl set image updates Deployment.
+      - name: Deploy to EKS
+        run: |
+          kubectl set image deployment/mlops-inference-api \
+            api=$IMAGE_URI
+
+          kubectl rollout status deployment/mlops-inference-api
+
+      # WHAT: Smoke tests live API.
+      # WHY: Confirms deployment actually works.
+      # WHERE: Public LoadBalancer URL.
+      # HOW: Sends health and predict requests.
+      - name: Smoke test
+        run: |
+          SERVICE_URL=$(kubectl get svc mlops-inference-api -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')
+
+          curl -f http://$SERVICE_URL/health
+
+          curl -f -X POST http://$SERVICE_URL/predict \
+            -H "Content-Type: application/json" \
+            -d '{"features":[1.2,2.3,3.1]}'

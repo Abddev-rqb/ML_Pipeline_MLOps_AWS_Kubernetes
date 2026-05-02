@@ -1,0 +1,10 @@
+artifact_location: file:///opt/airflow/project/mlruns/895356024840562954/models/m-a72409880e4549fc9e859b6b0670b703/artifacts
+creation_timestamp: 1777653323915
+experiment_id: '895356024840562954'
+last_updated_timestamp: 1777653334661
+model_id: m-a72409880e4549fc9e859b6b0670b703
+model_type: null
+name: model
+source_run_id: 04f9516e83cc4e5f8bfee4f8afde85de
+status: 2
+status_message: null
